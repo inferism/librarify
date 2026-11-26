@@ -1,0 +1,2 @@
+# Byte-exact: build.mjs checks this file's SHA-256.
+skill/viewer/three.module.min.js -text
