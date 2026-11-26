@@ -1,13 +1,14 @@
 # librarify
 
 Librarify is a Claude Code skill that reads a project and turns it into a small
-library of books a newcomer can browse: a 3D library building (drawn with
-three.js) you explore in the browser, with a short quiz at the end of each book.
-It writes one offline page and the same content as data.
+library of books a newcomer can browse. Each part of the system is a room, each
+topic is a book on a shelf, and each book ends with a short quiz. You explore it
+as a 3D building in the browser. It writes one offline page and the same
+content as data.
 
-![A library on the ten-minute tour: an isometric building with six rooms of bookcases, a dotted trail between four books, and one book open on the reading desk](docs/library.png)
+![The sample library on the ten-minute tour: a 3D library building with six carpeted rooms of bookcases, a dotted trail with four numbered stops, and one book open on the reading desk with a "Check yourself" quiz button](docs/library.png)
 
-*The sample library from `examples/`, on the ten-minute tour (screenshot from the earlier SVG viewer).*
+*The sample library from `examples/`, on the ten-minute tour.*
 
 ## Install
 
@@ -29,7 +30,8 @@ Copy-Item -Recurse -Force skill\* "$HOME\.claude\skills\librarify"
 ```
 
 Run these from the repository root. Start a new Claude Code session afterwards so
-it picks up the skill.
+it picks up the skill. To upgrade, run the same command again; rebuild a library
+(`/librarify`) to get the new viewer.
 
 ## Use
 
@@ -47,14 +49,29 @@ Claude asks before starting on a very large project. When it finishes you get a
 short report: how many books, how much of the source is covered, what was left
 out, and what could not be determined.
 
-Open `librarify/index.html` by double-click. Ring the bell at the front desk
-for a ten-minute tour. Each book ends with a few multiple-choice questions
-(press `4` or **Quiz** on the reading desk); your best score shows on the shelf
-as a gold ribbon when you get full marks. Browsers without WebGL get the same
-library as a list. After a library exists, you can also ask Claude questions
-about the project and it answers from the books first.
+Running `/librarify` again rebuilds the library from scratch. After a library
+exists, you can also ask Claude questions about the project and it answers from
+the books first.
 
-Running `/librarify` again rebuilds the library from scratch.
+## In the library
+
+Open `librarify/index.html` by double-click.
+
+- **Ring the bell** at the front desk for the ten-minute tour, or pick another
+  reading path; a trail with numbered stops leads from book to book.
+- **Hover** a book to see what it covers, **click** it to pull it off the shelf
+  and read it at one of three depths: Blurb, Summary or Full.
+- **Take the quiz** at the end of a book (the **Quiz** tab, or press `4`). You
+  get the answer and why straight after each question, then a score. Your best
+  score is kept, and full marks put a gold ribbon on the book.
+- **Turn** the building with `Q` and `E`, **drag** to move, **scroll** to zoom in
+  close enough to read the spines. **Search** fades every book that does not
+  match.
+- Switch to the **list view** with `L`, or the light and dark themes with `t`.
+  Press `?` for every shortcut. Phones open in the list view, and so does any
+  browser without WebGL.
+
+Reading progress and quiz scores stay in your browser.
 
 ## What you get
 
@@ -72,6 +89,8 @@ A folder named `librarify/` in the project:
   git-ignored) and never copies secret values into the books. The build stops if
   it finds one.
 - It runs nothing from your project and writes only inside `librarify/`.
+- The one third-party library, [three.js](https://threejs.org) (MIT), ships
+  inside the skill and is checked against a pinned checksum on every build.
 - **The library describes your project's internals.** Read it before you share it,
   and treat committing or publishing it as a decision.
 
