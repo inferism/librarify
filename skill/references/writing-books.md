@@ -88,6 +88,33 @@ covers it. Do not list a file in `sources` that you did not read.
   [[src:…]]"). No payloads, no proof of concept, no steps to exploit, no list of
   bypass tricks. Describe what is missing, not how to abuse it.
 
+## Quizzes
+
+Each book ends with a short quiz so a reader can check they understood it.
+
+- **How many.** 2–3 questions for most books, 4–5 for long ones, 1 for a book
+  that is a single paragraph.
+- **Ask what matters.** The facts a newcomer would need to act: which part
+  calls which, what happens when something fails, where a rule is enforced.
+  Never trivia (line numbers, file sizes, exact wording).
+- **Answerable from this book.** Every right answer must be stated in the
+  book's own summary or chapters. Ask about `verified` and `inferred` content,
+  never about an `open` chapter as if it were settled.
+- **Plausible wrong answers.** Each wrong choice should be something a newcomer
+  might really believe, not a joke. Keep choices about the same length so the
+  longest one is not a giveaway. No "all of the above".
+- **Explain with proof.** `explain` says in one or two sentences why the answer
+  is right and cites the line with `[[src:…]]` when the book does.
+- **Spread the answers.** Do not put the right answer in the same position
+  every time.
+
+A good one:
+
+> **Q:** A shop asks for a shipment that belongs to another shop. What does it get?
+> A. 403 Forbidden · **B. 404 Not Found** · C. The shipment · D. 500 Server Error
+> *Explain:* The answer is 404, because a 403 would confirm the id is real
+> [[src:packages/api/src/repos/shipmentRepo.ts#L12-L37]].
+
 ## Weight and reading paths
 
 - `weight` is the share of the project's source lines the book covers. Estimate

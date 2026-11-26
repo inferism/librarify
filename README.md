@@ -1,12 +1,13 @@
 # librarify
 
 Librarify is a Claude Code skill that reads a project and turns it into a small
-library of books a newcomer can browse: an isometric building you explore in the
-browser. It writes one offline page and the same content as data.
+library of books a newcomer can browse: a 3D library building (drawn with
+three.js) you explore in the browser, with a short quiz at the end of each book.
+It writes one offline page and the same content as data.
 
 ![A library on the ten-minute tour: an isometric building with six rooms of bookcases, a dotted trail between four books, and one book open on the reading desk](docs/library.png)
 
-*The sample library from `examples/`, on the ten-minute tour.*
+*The sample library from `examples/`, on the ten-minute tour (screenshot from the earlier SVG viewer).*
 
 ## Install
 
@@ -47,7 +48,10 @@ short report: how many books, how much of the source is covered, what was left
 out, and what could not be determined.
 
 Open `librarify/index.html` by double-click. Ring the bell at the front desk
-for a ten-minute tour. After a library exists, you can also ask Claude questions
+for a ten-minute tour. Each book ends with a few multiple-choice questions
+(press `4` or **Quiz** on the reading desk); your best score shows on the shelf
+as a gold ribbon when you get full marks. Browsers without WebGL get the same
+library as a list. After a library exists, you can also ask Claude questions
 about the project and it answers from the books first.
 
 Running `/librarify` again rebuilds the library from scratch.
@@ -58,8 +62,8 @@ A folder named `librarify/` in the project:
 
 | File | What it is |
 |---|---|
-| `index.html` | The isometric library. One self-contained file that works offline |
-| `library.json` | The same content as data: wings, books, chapters, sources, reading paths |
+| `index.html` | The 3D library. One self-contained file (about 0.8 MB, three.js included) that works offline |
+| `library.json` | The same content as data: wings, books, chapters, quizzes, sources, reading paths |
 
 ## Privacy and safety
 

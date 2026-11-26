@@ -3,6 +3,8 @@ import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { join } from 'node:path';
 
 const prefixes = { lobby: 'LOB', architecture: 'ARC', workflow: 'WRK', security: 'SEC', stacks: 'STK', workshop: 'WSH' };
+// three.js r170 (npm three@0.170.0, build/three.module.min.js), vendored next to the template.
+const THREE_SHA256 = '08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7';
 const secret = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}\b|\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b|\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b|\bAIza[A-Za-z0-9_-]{35}\b/;
 
 function check(condition, field, rule) {
@@ -74,7 +76,7 @@ function validate(library) {
   array(books, 'books', 1, 60);
   books.forEach((book, i) => {
     const field = `books[${i}]`;
-    object(book, field, ['id', 'title', 'wing', 'shelf', 'blurb', 'summary', 'sources', 'weight'], ['chapters', 'unknowns']);
+    object(book, field, ['id', 'title', 'wing', 'shelf', 'blurb', 'summary', 'sources', 'weight'], ['chapters', 'unknowns', 'quiz']);
     const wing = wings.find(wing => wing.id === book.wing);
     check(wing && typeof book.id === 'string' && new RegExp(`^${prefixes[wing.id]}-\\d{3}$`).test(book.id), `${field}.id`, 'expected a call number matching a listed wing');
     check(wing.shelves.includes(book.shelf), `${field}.shelf`, 'expected a shelf listed in the book’s wing');
@@ -99,12 +101,25 @@ function validate(library) {
       array(book.unknowns, `${field}.unknowns`, 0, 10);
       book.unknowns.forEach(value => string(value, `${field}.unknowns`, 200));
     }
+    if (Object.hasOwn(book, 'quiz')) {
+      array(book.quiz, `${field}.quiz`, 1, 5);
+      book.quiz.forEach((question, j) => {
+        const quizField = `${field}.quiz[${j}]`;
+        object(question, quizField, ['question', 'choices', 'answer', 'explain']);
+        string(question.question, `${quizField}.question`, 200);
+        array(question.choices, `${quizField}.choices`, 2, 4);
+        question.choices.forEach(value => string(value, `${quizField}.choices`, 120));
+        unique(question.choices, `${quizField}.choices`);
+        check(Number.isInteger(question.answer) && question.answer >= 0 && question.answer < question.choices.length, `${quizField}.answer`, 'expected the index of the correct choice, counting from 0');
+        string(question.explain, `${quizField}.explain`, 300);
+      });
+    }
   });
   const ids = books.map(book => book.id);
   unique(ids, 'books');
   wings.forEach((wing, i) => wing.shelves.forEach(shelf => check(books.some(book => book.wing === wing.id && book.shelf === shelf), `wings[${i}].shelves`, 'every shelf must contain a book')));
   books.forEach((book, i) => {
-    const texts = [book.summary, ...(book.unknowns ?? []), ...(book.chapters ?? []).map(chapter => chapter.body)];
+    const texts = [book.summary, ...(book.unknowns ?? []), ...(book.chapters ?? []).map(chapter => chapter.body), ...(book.quiz ?? []).map(question => question.explain)];
     for (const text of texts) {
       for (const token of text.matchAll(/\[\[(src|book):([^\]]*)\]\]/g)) {
         const field = `books[${i}] citations`;
@@ -136,6 +151,21 @@ function validate(library) {
   check(paths.some(path => path.id === 'tour'), 'paths', 'include a reading path with id tour');
 }
 
+// The vendored three.js is an ES module that ends in one `export{a as B,…}`. Inline it as a
+// module script that publishes those names on globalThis.THREE for the viewer script after it.
+async function threeScript() {
+  const source = await readFile(new URL('../viewer/three.module.min.js', import.meta.url));
+  check(createHash('sha256').update(source).digest('hex') === THREE_SHA256, 'viewer three.module.min.js', 'expected the pinned three.js r170 build; restore skill/viewer/three.module.min.js');
+  const code = source.toString('utf8');
+  const exports = [...code.matchAll(/export\s*\{([^}]*)\}\s*;?/g)];
+  check(exports.length === 1 && !/\bimport\s*[{*"']/.test(code) && !/<\/script/i.test(code), 'viewer three.module.min.js', 'expected one export list, no imports and no closing script tag');
+  const names = exports[0][1].split(',').map(entry => {
+    const [local, , exported = local] = entry.trim().split(/\s+/);
+    return `${exported}:${local}`;
+  });
+  return () => code.slice(0, exports[0].index) + `globalThis.THREE=Object.freeze({${names.join(',')}});` + code.slice(exports[0].index + exports[0][0].length);
+}
+
 async function build(folder) {
   // realpath follows links, so check the folder itself first: a symlinked or junctioned
   // output folder would send index.html somewhere outside the project.
@@ -152,8 +182,11 @@ async function build(folder) {
   // The builder inserts CSP first in <head> and hashes every inline script after embedding.
   const template = (await readFile(new URL('../viewer/template.html', import.meta.url), 'utf8')).replace(/\r\n?/g, '\n');
   check(template.split('{{LIBRARY_JSON}}').length === 2 && /<head\b[^>]*>/i.test(template), 'viewer template', 'expected one {{LIBRARY_JSON}} marker and a <head> element');
+  check(template.split('{{THREE_JS}}').length <= 2, 'viewer template', 'expected at most one {{THREE_JS}} marker');
+  let html = template;
+  if (template.includes('{{THREE_JS}}')) html = html.replace('{{THREE_JS}}', await threeScript());
   const data = JSON.stringify(library).replace(/</g, '\\u003c');
-  let html = template.replace('{{LIBRARY_JSON}}', () => data);
+  html = html.replace('{{LIBRARY_JSON}}', () => data);
   const hashes = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map(match => `'sha256-${createHash('sha256').update(match[1]).digest('base64')}'`);
   check(hashes.length > 0, 'viewer template', 'expected an inline script');
   const policy = `default-src 'none'; script-src ${hashes.join(' ')}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';`;
@@ -173,7 +206,7 @@ try {
   await build(process.argv[2]);
   console.log('Built index.html in the supplied folder.');
 } catch (error) {
-  const message = error.code === 'ENOENT' ? 'A required folder or file is missing. Check the supplied folder, its library.json, and skill/viewer/template.html (provided by X2).'
+  const message = error.code === 'ENOENT' ? 'A required folder or file is missing. Check the supplied folder, its library.json, and skill/viewer/ (template.html and three.module.min.js).'
     : error.code ? `File operation failed (${error.code}). Check folder permissions and that index.html is not a directory.` : error.message;
   console.error(`Build failed: ${message}`);
   process.exitCode = 1;

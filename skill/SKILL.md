@@ -1,6 +1,6 @@
 ---
 name: librarify
-description: "Turn a codebase into a library of books a person can browse: an offline isometric HTML page (librarify/index.html) plus library.json. Use when the user types /librarify, asks to explain or document a whole project for a newcomer, or asks a question about a project that already has librarify/library.json — read the library first in that case."
+description: "Turn a codebase into a library of books a person can browse: an offline 3D HTML page with a quiz per book (librarify/index.html) plus library.json. Use when the user types /librarify, asks to explain or document a whole project for a newcomer, or asks a question about a project that already has librarify/library.json — read the library first in that case."
 ---
 
 # /librarify
@@ -123,6 +123,8 @@ and `references/writing-books.md` (how to write a good book) before writing.
 - Cite with `[[src:path#L10-L24]]`; link books with `[[book:ARC-002]]`.
 - Set `weight` from the share of source lines the book covers.
 - List in `unknowns` what you could not determine.
+- End each book with a `quiz`: 1–5 multiple-choice questions answerable from
+  that book alone, each with an `explain` (see "Quizzes" in `writing-books.md`).
 
 **Subagents** (50+ files): split the plan by shelf, or by book for big books, and
 start the subagents in parallel. Give each one: the rules section above, both
@@ -141,6 +143,8 @@ Writers work apart, so also check what the build cannot:
   the code decides; fix the wrong one.
 - **Unknowns are about the project.** Drop items that only say what a writer
   did not read, and link the book that covers it instead.
+- **Quizzes match their books.** Each right answer is stated in its book, and
+  no question treats an `open` chapter as settled.
 
 ## Step 4 — Build
 

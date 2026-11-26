@@ -67,7 +67,11 @@ record author names, emails, or absolute paths.
 - It writes `index.html` to a new temporary file in the folder it was given and
   renames it into place, so an existing link named `index.html` cannot redirect
   the write. It writes nowhere else.
-- It has no dependencies and makes no network requests.
+- It has no npm dependencies and makes no network requests. The viewer's one
+  third-party library, three.js r170 (MIT), is a file kept in this repository
+  (`skill/viewer/three.module.min.js`, licence in `three.LICENSE`). The build
+  checks its SHA-256 against a value written in `build.mjs` and stops if the
+  file has changed, then inlines it into the page.
 
 ## 4. The viewer
 
@@ -81,7 +85,11 @@ treats book text as untrusted.
   become buttons that act inside the page; any other text, including
   `javascript:` and `data:` addresses, is shown as plain text.
 - The building and everything in it is drawn by the viewer's own code from
-  numbers and ids. No SVG or HTML from the data is ever inserted.
+  numbers and ids, with three.js (WebGL). Titles and call numbers painted on
+  spines and signs are drawn as canvas text. No SVG or HTML from the data is
+  ever inserted.
+- Quiz questions and choices are plain text. A quiz explanation goes through the
+  same handling as book text: only the source and book tokens become buttons.
 - The page carries this policy:
 
   ```
@@ -94,8 +102,8 @@ treats book text as untrusted.
   ```
 
   There is no `connect-src`, so the page cannot make a network request.
-- Only reading progress and display preferences are kept in the browser's local
-  storage, and the page works without it.
+- Only reading progress, best quiz scores and display preferences are kept in
+  the browser's local storage, and the page works without it.
 
 ## 5. Honest limits
 
@@ -118,6 +126,7 @@ treats book text as untrusted.
 
 ## 7. Checks before a release
 
+- [x] The build refuses a changed copy of the vendored three.js
 - [x] The viewer contains no `innerHTML` / `outerHTML` / `insertAdjacentHTML` / `document.write` / `eval` / `new Function`
 - [x] A library whose text contains script tags, `javascript:` links and `</script>` shows them as inert text
 - [x] The page opens from disk with no security-policy errors and makes no network requests

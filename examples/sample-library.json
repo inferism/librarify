@@ -3,17 +3,58 @@
   "project": {
     "name": "Parcelwise",
     "description": "A hosted web app that collects parcel tracking for small online shops and emails their customers when a status changes.",
-    "languages": ["TypeScript", "SQL"],
+    "languages": [
+      "TypeScript",
+      "SQL"
+    ],
     "commit": "3f9c2ab71e04d5c8a6b2f90e1d47c3a85b6e2f10",
     "written": "2026-11-15"
   },
   "wings": [
-    { "id": "lobby", "intro": "Start here: what Parcelwise is and how to run it on your machine.", "shelves": ["Start here"] },
-    { "id": "architecture", "intro": "Four programs, one database, and one rule about who may call whom.", "shelves": ["Core"] },
-    { "id": "workflow", "intro": "The two journeys that matter: a shop owner checking a parcel, and a carrier reporting one.", "shelves": ["Runtime"] },
-    { "id": "security", "intro": "Who is trusted, how they prove it, and what keeps one shop's data from another.", "shelves": ["Boundaries", "Access"] },
-    { "id": "stacks", "intro": "One book per package in the workspace.", "shelves": ["Services", "Integrations"] },
-    { "id": "workshop", "intro": "Recipes for the changes people make most often.", "shelves": ["Recipes"] }
+    {
+      "id": "lobby",
+      "intro": "Start here: what Parcelwise is and how to run it on your machine.",
+      "shelves": [
+        "Start here"
+      ]
+    },
+    {
+      "id": "architecture",
+      "intro": "Four programs, one database, and one rule about who may call whom.",
+      "shelves": [
+        "Core"
+      ]
+    },
+    {
+      "id": "workflow",
+      "intro": "The two journeys that matter: a shop owner checking a parcel, and a carrier reporting one.",
+      "shelves": [
+        "Runtime"
+      ]
+    },
+    {
+      "id": "security",
+      "intro": "Who is trusted, how they prove it, and what keeps one shop's data from another.",
+      "shelves": [
+        "Boundaries",
+        "Access"
+      ]
+    },
+    {
+      "id": "stacks",
+      "intro": "One book per package in the workspace.",
+      "shelves": [
+        "Services",
+        "Integrations"
+      ]
+    },
+    {
+      "id": "workshop",
+      "intro": "Recipes for the changes people make most often.",
+      "shelves": [
+        "Recipes"
+      ]
+    }
   ],
   "books": [
     {
@@ -35,8 +76,37 @@
           "body": "Parcelwise does not buy postage or print labels. Nothing in the carrier adapters calls a carrier's label or rating API, and the dashboard has no page for it, so shops appear to do that in their carrier's own tools."
         }
       ],
-      "sources": ["README.md", "packages/api/src/auth/roles.ts"],
-      "unknowns": ["Whether any shops use more than one organisation."],
+      "sources": [
+        "README.md",
+        "packages/api/src/auth/roles.ts"
+      ],
+      "unknowns": [
+        "Whether any shops use more than one organisation."
+      ],
+      "quiz": [
+        {
+          "question": "Who signs in to Parcelwise?",
+          "choices": [
+            "Shop staff only",
+            "Shop staff and their customers",
+            "Only carrier companies",
+            "Nobody; it has no sign-in"
+          ],
+          "answer": 0,
+          "explain": "Shop staff use the dashboard; customers never sign in and only receive emails [[src:packages/api/src/auth/roles.ts#L1-L14]]."
+        },
+        {
+          "question": "Which of these does Parcelwise not do?",
+          "choices": [
+            "Email customers when a parcel is delayed",
+            "Show every parcel on one dashboard",
+            "Buy postage and print labels",
+            "Collect tracking updates from carriers"
+          ],
+          "answer": 2,
+          "explain": "No carrier adapter calls a label or rating API, so shops appear to buy postage in their carrier’s own tools."
+        }
+      ],
       "weight": 0.03
     },
     {
@@ -46,7 +116,35 @@
       "shelf": "Start here",
       "blurb": "One command starts the database, API, worker and dashboard on your machine with sample data.",
       "summary": "You need Node 20 and Docker. One command starts Postgres in a container, applies the migrations, loads sample shipments, and runs the API, the dashboard and the worker [[src:package.json#L8-L15]]. Carrier calls are replaced by a fake carrier in development, so nothing leaves your machine.",
-      "sources": ["package.json", "docker-compose.yml", "scripts/dev.sh"],
+      "sources": [
+        "package.json",
+        "docker-compose.yml",
+        "scripts/dev.sh"
+      ],
+      "quiz": [
+        {
+          "question": "What do you need installed to run Parcelwise locally?",
+          "choices": [
+            "Node 20 and Docker",
+            "Python and Postgres",
+            "Only a browser",
+            "Kubernetes"
+          ],
+          "answer": 0,
+          "explain": "One command starts Postgres in a container and runs the API, dashboard and worker [[src:package.json#L8-L15]]."
+        },
+        {
+          "question": "What happens to carrier calls in development?",
+          "choices": [
+            "They go to the real carriers",
+            "A fake carrier answers them",
+            "They are queued until deploy",
+            "They fail on purpose"
+          ],
+          "answer": 1,
+          "explain": "A fake carrier replaces real ones in development, so nothing leaves your machine."
+        }
+      ],
       "weight": 0.02
     },
     {
@@ -73,8 +171,49 @@
           "body": "The queue is a Postgres table rather than a separate broker [[src:packages/db/migrations/004_jobs.sql]]. That keeps the system to one database, at the cost of polling. Nothing in the code says how many jobs per second this was sized for."
         }
       ],
-      "sources": ["package.json", ".eslintrc.cjs", "packages/db/migrations/004_jobs.sql"],
-      "unknowns": ["The expected job volume the Postgres queue was designed for."],
+      "sources": [
+        "package.json",
+        ".eslintrc.cjs",
+        "packages/db/migrations/004_jobs.sql"
+      ],
+      "unknowns": [
+        "The expected job volume the Postgres queue was designed for."
+      ],
+      "quiz": [
+        {
+          "question": "What may the dashboard (web) talk to directly?",
+          "choices": [
+            "The database",
+            "The carriers",
+            "Only the API",
+            "The worker"
+          ],
+          "answer": 2,
+          "explain": "The dashboard only calls the API; packages may depend downward only [[src:.eslintrc.cjs#L30-L44]]."
+        },
+        {
+          "question": "What stops a package from importing one above it?",
+          "choices": [
+            "A code review checklist",
+            "A lint rule that fails the build",
+            "Separate git repositories",
+            "Nothing does"
+          ],
+          "answer": 1,
+          "explain": "A lint rule fails the build when a package imports one above it [[src:.eslintrc.cjs#L30-L44]]."
+        },
+        {
+          "question": "What is the job queue built on?",
+          "choices": [
+            "A separate message broker",
+            "A Postgres table",
+            "In-memory arrays",
+            "The mail provider"
+          ],
+          "answer": 1,
+          "explain": "The queue is a Postgres table [[src:packages/db/migrations/004_jobs.sql]], which keeps the system to one database at the cost of polling."
+        }
+      ],
       "weight": 0.07
     },
     {
@@ -84,7 +223,22 @@
       "shelf": "Core",
       "blurb": "Organisations own shipments; shipments collect tracking events; users belong to one organisation.",
       "summary": "Five tables carry almost everything: organisations, users, carrier_accounts, shipments and tracking_events [[src:packages/db/migrations/001_init.sql]]. Every row except an organisation points at the organisation that owns it. That single rule is what keeps one shop from seeing another shop's parcels; [[book:SEC-002]] shows where it is enforced.",
-      "sources": ["packages/db/migrations/"],
+      "sources": [
+        "packages/db/migrations/"
+      ],
+      "quiz": [
+        {
+          "question": "Which rule keeps one shop from seeing another shop’s parcels?",
+          "choices": [
+            "Every row points at the organisation that owns it",
+            "Each shop gets its own database",
+            "Parcels are encrypted per shop",
+            "Shops share one login"
+          ],
+          "answer": 0,
+          "explain": "Every row except an organisation points at its owning organisation; [[book:SEC-002]] shows where that is enforced."
+        }
+      ],
       "weight": 0.05
     },
     {
@@ -126,6 +280,41 @@
         "Whether the 15-minute freshness window can differ per carrier.",
         "No test covers the carrier-timeout path."
       ],
+      "quiz": [
+        {
+          "question": "How old can a stored status be before the API asks the carrier again?",
+          "choices": [
+            "1 minute",
+            "15 minutes",
+            "1 hour",
+            "It always asks"
+          ],
+          "answer": 1,
+          "explain": "A status younger than 15 minutes is returned as is [[src:packages/api/src/services/tracking.ts#L18-L30]]."
+        },
+        {
+          "question": "A shop asks for a shipment that belongs to another shop. What does it get?",
+          "choices": [
+            "403 Forbidden",
+            "404 Not Found",
+            "The shipment",
+            "500 Server Error"
+          ],
+          "answer": 1,
+          "explain": "The answer is 404, because a 403 would confirm the id is real [[src:packages/api/src/repos/shipmentRepo.ts#L12-L37]]."
+        },
+        {
+          "question": "What happens when the carrier takes longer than 4 seconds?",
+          "choices": [
+            "The request fails",
+            "The API answers with the stored status marked stale",
+            "The dashboard retries forever",
+            "The shop is emailed"
+          ],
+          "answer": 1,
+          "explain": "On timeout the handler returns the stored status marked stale and queues a refresh job [[src:packages/api/src/services/refresh.ts#L73-L92]]."
+        }
+      ],
       "weight": 0.08
     },
     {
@@ -135,8 +324,37 @@
       "shelf": "Runtime",
       "blurb": "A carrier calls a webhook; the worker records the event and decides whether a customer should be told.",
       "summary": "Carriers push updates to a webhook endpoint [[src:packages/api/src/routes/webhooks.ts]]. The API verifies the call, stores the raw payload and queues a job. The worker turns the payload into tracking events, updates the shipment, and sends an email if the status moved to delayed, out for delivery or delivered.",
-      "sources": ["packages/api/src/routes/webhooks.ts", "packages/worker/src/jobs/"],
-      "unknowns": ["What happens to an email when the mail provider is down."],
+      "sources": [
+        "packages/api/src/routes/webhooks.ts",
+        "packages/worker/src/jobs/"
+      ],
+      "unknowns": [
+        "What happens to an email when the mail provider is down."
+      ],
+      "quiz": [
+        {
+          "question": "Which status changes send the customer an email?",
+          "choices": [
+            "Every change",
+            "Delayed, out for delivery or delivered",
+            "Only delivered",
+            "None; shops send emails themselves"
+          ],
+          "answer": 1,
+          "explain": "The worker emails when the status moves to delayed, out for delivery or delivered."
+        },
+        {
+          "question": "Who turns the raw webhook payload into tracking events?",
+          "choices": [
+            "The dashboard",
+            "The API route",
+            "The worker",
+            "The carrier"
+          ],
+          "answer": 2,
+          "explain": "The API stores the payload and queues a job; the worker turns it into tracking events [[src:packages/api/src/routes/webhooks.ts]]."
+        }
+      ],
       "weight": 0.06
     },
     {
@@ -146,7 +364,34 @@
       "shelf": "Boundaries",
       "blurb": "Three kinds of outsider reach the system: browsers, carriers calling webhooks, and the carriers' own APIs.",
       "summary": "Everything arriving from a browser is checked against a session and an organisation. Everything arriving from a carrier webhook is checked against a signature [[src:packages/api/src/routes/webhooks.ts#L10-L27]]. Everything coming back from a carrier API is validated against a schema before it is stored.",
-      "sources": ["packages/api/src/routes/webhooks.ts", "packages/carriers/src/schema.ts"],
+      "sources": [
+        "packages/api/src/routes/webhooks.ts",
+        "packages/carriers/src/schema.ts"
+      ],
+      "quiz": [
+        {
+          "question": "How is a call to the carrier webhook checked?",
+          "choices": [
+            "Against a session cookie",
+            "Against a signature",
+            "It is not checked",
+            "Against the shop’s IP address"
+          ],
+          "answer": 1,
+          "explain": "Webhook calls are checked against a signature [[src:packages/api/src/routes/webhooks.ts#L10-L27]]."
+        },
+        {
+          "question": "What happens to data that comes back from a carrier API?",
+          "choices": [
+            "It is stored as is",
+            "It is validated against a schema first",
+            "It is shown to the customer directly",
+            "It is discarded"
+          ],
+          "answer": 1,
+          "explain": "Responses from carrier APIs are validated against a schema before they are stored."
+        }
+      ],
       "weight": 0.04
     },
     {
@@ -178,8 +423,48 @@
           "body": "Sessions do not appear to expire on the server side; only the cookie has a lifetime [[src:packages/api/src/auth/session.ts#L30-L52]]. Whether old session rows are cleaned up elsewhere could not be determined."
         }
       ],
-      "sources": ["packages/api/src/auth/", "packages/api/src/repos/shipmentRepo.ts"],
-      "unknowns": ["Whether old sessions are ever removed from the database."],
+      "sources": [
+        "packages/api/src/auth/",
+        "packages/api/src/repos/shipmentRepo.ts"
+      ],
+      "unknowns": [
+        "Whether old sessions are ever removed from the database."
+      ],
+      "quiz": [
+        {
+          "question": "What does the session cookie hold?",
+          "choices": [
+            "The user’s password hash",
+            "Only the session id",
+            "The user’s email and role",
+            "The organisation’s data"
+          ],
+          "answer": 1,
+          "explain": "The HttpOnly, Secure, SameSite=Lax cookie holds only the session id [[src:packages/api/src/auth/session.ts#L30-L52]]."
+        },
+        {
+          "question": "Why can’t a repository be called without an organisation id?",
+          "choices": [
+            "A runtime check throws",
+            "The parameter is required by its type",
+            "The database rejects it",
+            "It can be; that is a known gap"
+          ],
+          "answer": 1,
+          "explain": "Every repository function takes the caller’s organisation id as a required typed parameter [[src:packages/api/src/repos/shipmentRepo.ts#L12-L37]]."
+        },
+        {
+          "question": "What is the open concern about sessions?",
+          "choices": [
+            "Passwords are stored in plain text",
+            "Sessions do not appear to expire on the server side",
+            "Cookies can be read from script",
+            "Admins cannot be removed"
+          ],
+          "answer": 1,
+          "explain": "Only the cookie has a lifetime; whether old session rows are cleaned up could not be determined [[src:packages/api/src/auth/session.ts#L30-L52]]."
+        }
+      ],
       "weight": 0.05
     },
     {
@@ -189,7 +474,22 @@
       "shelf": "Services",
       "blurb": "Routes, sign-in, and the services that read and write shipments.",
       "summary": "The largest package. Routes are thin: they check input and call a service. Services hold the rules. Repositories are the only code that writes SQL. Start at [[src:packages/api/src/app.ts]] to see every route mounted.",
-      "sources": ["packages/api/"],
+      "sources": [
+        "packages/api/"
+      ],
+      "quiz": [
+        {
+          "question": "In the api package, which code writes SQL?",
+          "choices": [
+            "Routes",
+            "Services",
+            "Repositories only",
+            "Any file that needs to"
+          ],
+          "answer": 2,
+          "explain": "Routes check input, services hold the rules, and repositories are the only code that writes SQL."
+        }
+      ],
       "weight": 0.16
     },
     {
@@ -199,8 +499,34 @@
       "shelf": "Integrations",
       "blurb": "One adapter per carrier, all returning the same list of tracking events.",
       "summary": "Three adapters share an interface with two functions: fetch a shipment's status, and parse a webhook payload [[src:packages/carriers/src/adapter.ts#L1-L22]]. A fake adapter is used in development and tests. Each carrier's credentials are read from the shop's stored carrier account, never from the code.",
-      "sources": ["packages/carriers/"],
-      "weight": 0.10
+      "sources": [
+        "packages/carriers/"
+      ],
+      "quiz": [
+        {
+          "question": "Which two functions does every carrier adapter provide?",
+          "choices": [
+            "Buy postage and print a label",
+            "Fetch a status and parse a webhook payload",
+            "Sign in and sign out",
+            "Send email and log events"
+          ],
+          "answer": 1,
+          "explain": "The shared interface has two functions: fetch a shipment’s status and parse a webhook payload [[src:packages/carriers/src/adapter.ts#L1-L22]]."
+        },
+        {
+          "question": "Where do carrier credentials come from?",
+          "choices": [
+            "Hard-coded in each adapter",
+            "The shop’s stored carrier account",
+            "Environment variables only",
+            "The customer"
+          ],
+          "answer": 1,
+          "explain": "Each carrier’s credentials are read from the shop’s stored carrier account, never from the code."
+        }
+      ],
+      "weight": 0.1
     },
     {
       "id": "WSH-001",
@@ -209,12 +535,48 @@
       "shelf": "Recipes",
       "blurb": "Write one adapter file, register it, add its webhook route, and add it to the settings page.",
       "summary": "Four places to touch, in order: the adapter, the adapter registry [[src:packages/carriers/src/registry.ts]], the webhook router, and the carrier list in the dashboard. [[book:STK-002]] describes the interface the adapter must implement.",
-      "sources": ["packages/carriers/src/registry.ts", "packages/api/src/routes/webhooks.ts", "packages/web/src/pages/Carriers.tsx"],
+      "sources": [
+        "packages/carriers/src/registry.ts",
+        "packages/api/src/routes/webhooks.ts",
+        "packages/web/src/pages/Carriers.tsx"
+      ],
+      "quiz": [
+        {
+          "question": "After writing the adapter, where is it registered?",
+          "choices": [
+            "In the dashboard",
+            "In the adapter registry",
+            "In the database",
+            "Nowhere; it is found automatically"
+          ],
+          "answer": 1,
+          "explain": "The second place to touch is the adapter registry [[src:packages/carriers/src/registry.ts]]; [[book:STK-002]] describes the interface."
+        }
+      ],
       "weight": 0.02
     }
   ],
   "paths": [
-    { "id": "tour", "title": "The ten-minute tour", "for": "Anyone", "books": ["LOB-001", "ARC-001", "WRK-001", "SEC-001"] },
-    { "id": "security", "title": "Security review", "for": "Reviewer", "books": ["SEC-001", "SEC-002", "STK-002"] }
+    {
+      "id": "tour",
+      "title": "The ten-minute tour",
+      "for": "Anyone",
+      "books": [
+        "LOB-001",
+        "ARC-001",
+        "WRK-001",
+        "SEC-001"
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Security review",
+      "for": "Reviewer",
+      "books": [
+        "SEC-001",
+        "SEC-002",
+        "STK-002"
+      ]
+    }
   ]
 }

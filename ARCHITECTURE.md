@@ -22,7 +22,8 @@ librarify/
 ```
 
 `index.html` makes no external requests of any kind: no CDN, no fonts, no
-analytics. All styling, code and content are inside the one file.
+analytics. All styling, code and content are inside the one file, including a
+pinned copy of three.js that the build inlines.
 
 ## 2. The library model
 
@@ -32,6 +33,7 @@ analytics. All styling, code and content are inside the one file.
 | **Shelf** | A group of related books inside a wing | A bookcase in that room |
 | **Book** | One topic, explained end to end | A block on the bookcase; thicker = covers more code |
 | **Chapter** | A section of a book | A section on the reading desk |
+| **Quiz** | A few multiple-choice questions at the end of a book | A Quiz tab on the reading desk; full marks put a gold ribbon on the book |
 | **Reading path** | An ordered tour through several books for one goal | A dotted trail across the floor |
 
 ### Standard wings
@@ -68,6 +70,9 @@ Wings with nothing to say are left out.
     }
   ],
   "unknowns": [ "Things the writer could not determine from the source." ],
+  "quiz": [                        // checks the reader understood the book
+    { "question": "…", "choices": ["…", "…", "…"], "answer": 1, "explain": "Why, with [[src:…]]." }
+  ],
   "weight": 0.12                   // share of the codebase this book covers
 }
 ```
@@ -89,7 +94,9 @@ librarify/
 │  ├─ scripts/
 │  │  └─ build.mjs               puts library.json into the template → index.html
 │  └─ viewer/
-│     └─ template.html           the isometric library viewer, one file
+│     ├─ template.html           the 3D library viewer, one file
+│     ├─ three.module.min.js     three.js r170, pinned by checksum, inlined by the build
+│     └─ three.LICENSE           its MIT licence
 ├─ examples/
 │  └─ sample-library.json        a hand-written library used to build and test the viewer
 └─ tests/
@@ -109,7 +116,7 @@ Five steps. Only step 4 is code; the rest is the agent following `SKILL.md`.
 | 1 | **Look** | List the project's files (using git when available), note languages and sizes, and skim the entry points and manifests. Files that hold secrets, binaries, and ignored files are skipped and never opened. |
 | 2 | **Plan** | Decide which wings apply and which books to write, and which files each book is about. The number of books follows the size of the project. |
 | 3 | **Write** | Write each book following `writing-books.md` and save everything as `librarify/library.json` in the format from `book-format.md`. On larger projects, books are written by parallel subagents, one per book or shelf. Then the agent checks what the script cannot: that cited line ranges exist, that books do not contradict each other, and that unknowns are about the project. |
-| 4 | **Build** | Run `node build.mjs librarify`. The script refuses an output folder that is a link, checks the data has what the viewer needs, checks it for obvious secrets, and writes `index.html`. |
+| 4 | **Build** | Run `node build.mjs librarify`. The script refuses an output folder that is a link, checks the data has what the viewer needs, checks it for obvious secrets, checks the vendored three.js against its pinned checksum, and writes `index.html`. |
 | 5 | **Report** | Say where the library is, how many books and wings, what was skipped, and what could not be determined. Offer to open it. |
 
 ### Commands
@@ -136,19 +143,22 @@ the project, the agent reads the library first instead of re-reading the code.
 
 ## 5. The viewer
 
-`template.html` is a single page that draws the library as a small isometric
-building and lets the visitor:
+`template.html` is a single page that draws the library as a small 3D building,
+seen from above at the isometric angle, and lets the visitor:
 
 - **hover** a book to see its call number, title, one-line blurb and how much of
-  the code it covers
-- **click** a book to read it at a side panel, at one of three depths: Blurb,
-  Summary, Full
+  the code it covers; it slides out of the shelf a little
+- **click** a book to pull it out and read it at a side panel, at one of three
+  depths: Blurb, Summary, Full
+- **take a quiz** at the end of each book: one question at a time, the right
+  answer and why straight after, a score at the end; the best score is kept
 - **turn** the building a quarter at a time, **drag** to move, **scroll** to zoom
 - pick a **reading path** and see it drawn as a trail from book to book
 - **search**, which fades every book that does not match
 - switch to a plain **list view**, and between light and dark themes
 - do all of it from the **keyboard** (press `?` for the shortcuts) and on a
-  **phone**, where the page opens in the list view
+  **phone**, where the page opens in the list view; a browser without WebGL
+  gets the list view only
 - **link** to a place in the library: the address holds the view, the open book
   and the reading path (`#/book/ARC-002?path=tour`), so Back works
 
@@ -156,13 +166,15 @@ How it is built:
 
 | Choice | Decision | Why |
 |---|---|---|
-| Drawing | SVG, with our own isometric projection and four fixed view angles | No WebGL, no 3D library; every book is a real element that can be hovered, focused and clicked |
+| Drawing | three.js (WebGL): an orthographic camera at the isometric angle, four quarter-turn views with a smooth turn, soft shadows, lamp light, spines painted with each book's title | Real depth and lighting; one pinned library file, no build step |
+| Access | One invisible button per book laid over the drawing, kept in reading order | Every book can still be focused, read aloud and opened from the keyboard |
 | Code | Plain JavaScript and CSS inside the one file | Nothing to install or bundle; easy to read and review |
 | Data | Embedded in the page by the build script | Opens from disk with no server |
 | Fonts | System fonts | No network |
-| Build script | Node.js 18+, no dependencies | One small file, nothing to install |
+| Build script | Node.js 18+, no npm dependencies | One small file, nothing to install |
 
-The visitor's own state (what they have read, theme) stays in their browser.
+The visitor's own state (what they have read, best quiz scores, theme) stays in
+their browser.
 Nothing is written back to the project.
 
 How it looks and behaves in detail is a design matter and is kept out of this
@@ -179,12 +191,13 @@ document.
    treated as an instruction to the agent (SECURITY.md).
 4. **Everything stays inside `librarify/`.** The skill writes nowhere else in
    the user's project.
-5. **Needs nothing but Node.** No package install, no server, no network.
+5. **Needs nothing but Node.** No package install, no server, no network. The
+   one third-party library, three.js, ships inside the skill.
 
 ## 7. Not in the first version
 
 - Rewriting only the books whose source changed.
 - A separate `/librarify ask` command and a glossary.
-- Reading checks, bookmarks, and a full-window reader.
+- Bookmarks and a full-window reader.
 - A markdown copy of each book.
 - Non-code inputs such as PDFs, images or video.

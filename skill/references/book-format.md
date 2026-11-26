@@ -53,6 +53,7 @@ shelf listed must hold at least one book.
 | `chapters` | no | array | Depth 3. 1–8 chapters (see below). Omit only when the book truly needs none |
 | `sources` | yes | string[] | 1–40 files or folders the book is about (see Paths) |
 | `unknowns` | no | string[] | ≤ 10 items, ≤ 200 chars each: what the writer could not determine |
+| `quiz` | no | array | 1–5 multiple-choice questions (see below). Write one for every book; omit only when the book is too thin to ask about |
 | `weight` | yes | number | Share of the project's source lines this book covers, `0 < weight ≤ 1`, two decimals. Books may overlap, so weights need not sum to 1 |
 
 Books appear on their shelf in array order.
@@ -68,6 +69,27 @@ Books appear on their shelf in array order.
 | `title` | yes | ≤ 60 chars |
 | `stamp` | yes | `verified` (stated by cited source) · `inferred` (reasoned, not stated) · `open` (not determined) |
 | `body` | yes | ≤ 1,500 chars. A `verified` chapter must contain at least one `[[src:…]]` |
+
+### Quiz
+
+```json
+{
+  "question": "How old can a stored status be before the API asks the carrier again?",
+  "choices": ["1 minute", "15 minutes", "1 hour", "It always asks"],
+  "answer": 1,
+  "explain": "A status younger than 15 minutes is returned as is [[src:packages/api/src/services/tracking.ts#L18-L30]]."
+}
+```
+
+| Field | Req | Rule |
+|---|---|---|
+| `question` | yes | Plain text, ≤ 200 chars |
+| `choices` | yes | 2–4 different answers, ≤ 120 chars each, plain text |
+| `answer` | yes | Index of the correct choice, counting from 0 |
+| `explain` | yes | Why that answer is right, ≤ 300 chars. Shown after the reader answers. May contain tokens, checked like book text |
+
+The viewer shows choices in the order given and labels them A–D. Vary which
+position holds the right answer.
 
 ## Reading paths
 
@@ -88,7 +110,8 @@ The front desk bell starts the path with id `tour` (3–4 books).
 
 All strings are plain text. Markdown and HTML are not interpreted; they show up
 literally. Separate paragraphs in `summary` and `body` with a blank line (`\n\n`).
-Two inline tokens are allowed in `summary`, `body` and `unknowns`:
+Two inline tokens are allowed in `summary`, `body`, `unknowns` and a quiz
+question's `explain`:
 
 - `[[src:path#L10-L24]]` — a source chip. Forms: `path`, `path#L10`, `path#L10-L24`.
   The path (or a folder containing it) must be in the book's `sources`.

@@ -177,12 +177,57 @@ test('reports missing input, malformed JSON, missing template and CLI misuse', a
   assert.ok(!malformed.stderr.includes('do not echo this'));
   await f.input(sample);
   await rm(join(f.root, 'skill/viewer/template.html'));
-  assert.match(f.run().stderr, /provided by X2/);
+  assert.match(f.run().stderr, /template\.html/);
   for (const broken of [template.replace('{{LIBRARY_JSON}}', ''), template.replace('<head>', '<header>'), template + '{{LIBRARY_JSON}}']) {
     await writeFile(join(f.root, 'skill/viewer/template.html'), broken);
     assert.match(f.run().stderr, /viewer template/);
   }
   assert.deepEqual(await readdir(f.folder), ['library.json']);
+});
+
+test('validates quizzes, including citations in their explanations', async t => {
+  const f = await fixture(t);
+  await f.input(sample);
+  assert.equal(f.run().status, 0, 'the sample quizzes are valid');
+  for (const [mutate, message] of [
+    [quiz => { quiz[0].answer = quiz[0].choices.length; }, /answer: expected the index/],
+    [quiz => { quiz[0].answer = 0.5; }, /answer: expected the index/],
+    [quiz => { quiz[0].choices = ['Only one']; }, /choices: expected 2–4 items/],
+    [quiz => { quiz[0].choices[1] = quiz[0].choices[0]; }, /items must be unique/],
+    [quiz => { delete quiz[0].explain; }, /required fields are question, choices, answer, explain/],
+    [quiz => { quiz[0].hint = 'extra'; }, /unsupported field/],
+    [quiz => { quiz[0].question = 'x'.repeat(201); }, /question: expected nonempty text of at most 200/],
+    [quiz => { quiz[0].explain = 'See [[src:other/file.ts]].'; }, /covered by the book/],
+    [quiz => { quiz[0].explain = 'See [[book:ARC-999]].'; }, /existing book/],
+    [quiz => { quiz.length = 0; }, /quiz: expected 1–5 items/]
+  ]) {
+    const library = structuredClone(sample);
+    mutate(library.books[0].quiz);
+    await f.input(library);
+    const result = f.run();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, message);
+  }
+});
+
+test('inlines the pinned three.js as a global and refuses a changed copy', async t => {
+  const f = await fixture(t);
+  await f.input(sample);
+  await writeFile(join(f.root, 'skill/viewer/template.html'), template.replace('<script>const', '<script type="module">{{THREE_JS}}</script>\n<script>const'));
+  assert.match(f.run().stderr, /three\.module\.min\.js/, 'a missing three.js is named');
+  const three = new URL('../skill/viewer/three.module.min.js', import.meta.url);
+  await copyFile(three, join(f.root, 'skill/viewer/three.module.min.js'));
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  const html = await readFile(join(f.folder, 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]);
+  const threeCode = scripts.find(script => script.includes('globalThis.THREE=Object.freeze({'));
+  assert.ok(threeCode && threeCode.includes('WebGLRenderer:') && !/export\s*\{/.test(threeCode));
+  for (const script of scripts) assert.ok(html.includes(`'sha256-${createHash('sha256').update(script).digest('base64')}'`));
+  await writeFile(join(f.root, 'skill/viewer/three.module.min.js'), (await readFile(three, 'utf8')) + '\nwindow.extra = 1;');
+  const changed = f.run();
+  assert.equal(changed.status, 1);
+  assert.match(changed.stderr, /pinned three\.js/);
 });
 
 test('replaces an output hard link without writing outside the folder', async t => {

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const base = fileURLToPath(new URL('.', import.meta.url));
-const template = await readFile(new URL('../skill/viewer/template.html', import.meta.url), 'utf8');
+const template = (await readFile(new URL('../skill/viewer/template.html', import.meta.url), 'utf8')).replace(/\r\n?/g, '\n');
 const sample = JSON.parse(await readFile(new URL('../examples/sample-library.json', import.meta.url), 'utf8'));
 let browser;
 for (const candidate of [process.env.CHROME_BIN,
@@ -24,12 +24,13 @@ async function fixture(t, library, checks = '', before = '') {
   t.after(async () => {
     assert.equal(dirname(resolve(root)), resolve(base));
     assert.ok(root.includes('.librarify-viewer-'));
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   await mkdir(join(root, 'skill/scripts'), { recursive: true });
   await mkdir(join(root, 'skill/viewer'));
   const folder = join(root, 'output'); await mkdir(folder);
   await copyFile(new URL('../skill/scripts/build.mjs', import.meta.url), join(root, 'skill/scripts/build.mjs'));
+  await copyFile(new URL('../skill/viewer/three.module.min.js', import.meta.url), join(root, 'skill/viewer/three.module.min.js'));
   let page = template;
   if (checks) {
     page = page.replace("'use strict';", `'use strict';
@@ -49,7 +50,7 @@ async function fixture(t, library, checks = '', before = '') {
         }, 100);
       } catch (e) { window.top.document.body.setAttribute('data-viewer-test', e.message); }
     })();`);
-    page = page.replace('</style>', '.rise{animation:none!important}.book{transition:none!important}</style>');
+    page = page.replace('</style>', 'aside.desk{animation:none!important}</style>');
   }
   await writeFile(join(root, 'skill/viewer/template.html'), page);
   await writeFile(join(folder, 'library.json'), JSON.stringify(library));
@@ -66,7 +67,8 @@ function runBrowser(f, viewport) {
     const srcdoc = f.html.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     writeFileSync(page, `<body style="margin:0"><iframe style="border:0;width:${viewport[0]}px;height:${viewport[1]}px" srcdoc="${srcdoc}"></iframe></body>`);
   }
-  const result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  // SwiftShader gives headless Chrome a software WebGL, so the 3D building really draws.
+  const result = spawnSync(browser, ['--headless', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-extensions', '--disable-sync',
     '--metrics-recording-only', '--password-store=basic', '--window-size=1360,900',
     '--user-data-dir=' + join(f.root, 'browser-profile'), '--dump-dom', '--virtual-time-budget=500',
@@ -98,7 +100,9 @@ test('the production template builds offline with inert embedded data and correc
   assert.ok(f.html.includes('\\u003c/script>'));
   assert.deepEqual(JSON.parse(f.html.match(/id="library-data">([\s\S]*?)<\/script>/)[1]), library);
   const scripts = [...f.html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 2);
+  assert.equal(scripts.length, 3);
+  assert.ok(!f.html.includes('{{THREE_JS}}'));
+  assert.ok(scripts[0][1].includes('globalThis.THREE=Object.freeze({') && !/export\s*\{/.test(scripts[0][1]), 'three.js is inlined as a global');
   const policy = f.html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   for (const script of scripts) assert.ok(policy.includes(`'sha256-${createHash('sha256').update(script[1]).digest('base64')}'`));
   assert.doesNotMatch(template, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new\s+Function|\bfetch\s*\(|XMLHttpRequest|WebSocket/);
@@ -107,9 +111,11 @@ test('the production template builds offline with inert embedded data and correc
 });
 
 const layoutChecks = `
-  function intersects(a, b) { return a.x0 < b.x1 - .001 && a.x1 > b.x0 + .001 && a.y0 < b.y1 - .001 && a.y1 > b.y0 + .001; }
-  check($('svg').querySelectorAll('[data-book]').length === library.books.length, 'Every book is drawn once');
-  check($('svg').querySelectorAll('.carpet').length === library.wings.length, 'Only populated rooms are drawn');
+  function intersects(a, b) { return a.x0 < b.x1 - .001 && a.x1 > b.x0 + .001 && a.y0 < b.y1 - .001 && a.y1 > b.y0 + .001 && (a.z1 == null || b.z1 == null || a.z0 < b.z1 - .001 && a.z1 > b.z0 + .001); }
+  check(GL && GL.world, 'WebGL is unavailable in the test browser');
+  settle();
+  check(Object.keys(BOOK3).length === library.books.length && $('hotspots').querySelectorAll('[data-book]').length === library.books.length, 'Every book is drawn once');
+  check(Object.keys(GL.rugs).length === library.wings.length, 'Only populated rooms are drawn');
   var bookBoxes = [];
   ROOMS.forEach(function (r, i) {
     ROOMS.slice(i + 1).forEach(function (other) { check(!intersects(r.box, other.box), 'Rooms overlap'); });
@@ -124,30 +130,38 @@ const layoutChecks = `
   });
   check(new Set(bookBoxes.map(function (b) { return b.book.id; })).size === library.books.length, 'Layout lost or duplicated a book');
   bookBoxes.forEach(function (a, i) { bookBoxes.slice(i + 1).forEach(function (b) { check(!intersects(a.box, b.box), 'Books overlap'); }); });
+  var V = new THREE.Vector3();
+  function ndc(x, y, z) { V.set(x - CX, z, y - CY).project(GL.camera); return [V.x, V.y]; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
   for (var angle = 0; angle < 4; angle++) {
-    turn(1);
-    check(!/NaN|Infinity/.test($('svg').getAttribute('viewBox')), 'Invalid fitted camera');
-    var drawn = $('svg').firstElementChild.getBBox();
-    check(drawn.x >= view.x - 1 && drawn.y >= view.y - 1 && drawn.x + drawn.width <= view.x + view.w + 1 && drawn.y + drawn.height <= view.y + view.h + 1, 'Fit clips the drawing');
+    turn(1); settle();
+    check(isFinite(cam.zoom) && cam.zoom > 0, 'Invalid fitted camera');
+    [FB.x0 - WALL_T, FB.x1 + WALL_T].forEach(function (x) { [FB.y0 - WALL_T, FB.y1 + WALL_T].forEach(function (y) { [-.7, CASE_H].forEach(function (z) {
+      var p = ndc(x, y, z); check(Math.abs(p[0]) <= 1.001 && Math.abs(p[1]) <= 1.001, 'Fit clips the drawing at angle ' + S.rot);
+    }); }); });
+    var d = basis(cam.az).d;
     bookBoxes.forEach(function (item) {
-      var b = R(item.box), points = [];
-      [.15, .5, .85].forEach(function (x) { [.15, .5, .85].forEach(function (y) {
-        points.push(P(b.x0 + (b.x1 - b.x0) * x, b.y0 + (b.y1 - b.y0) * y, b.z1));
-        points.push(P(b.x0 + (b.x1 - b.x0) * x, b.y1, b.z0 + (b.z1 - b.z0) * (.55 + y * .4)));
-        points.push(P(b.x1, b.y0 + (b.y1 - b.y0) * y, b.z0 + (b.z1 - b.z0) * (.55 + x * .4)));
-      }); });
+      var b = item.box, points = [];
+      [[0, 1, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]].forEach(function (n) {
+        if (n[0] * d.x + n[1] * d.y + n[2] * d.z <= .01) return;
+        [.2, .5, .8].forEach(function (u) { [.2, .5, .8].forEach(function (v) {
+          var up = b.z0 + (b.z1 - b.z0) * (.55 + v * .4);
+          if (n[1]) points.push(ndc(lerp(b.x0, b.x1, u), lerp(b.y0, b.y1, v), b.z1));
+          else if (n[2]) points.push(ndc(lerp(b.x0, b.x1, u), n[2] > 0 ? b.y1 : b.y0, up));
+          else points.push(ndc(n[0] > 0 ? b.x1 : b.x0, lerp(b.y0, b.y1, u), up));
+        }); });
+      });
       var hits = [];
-      var visible = points.some(function (point) {
-        var screen = new DOMPoint(point[0], point[1]).matrixTransform($('svg').getScreenCTM());
-        var hit = document.elementFromPoint(screen.x, screen.y);
-        hits.push(hit && hit.closest('[data-book]') ? hit.closest('[data-book]').dataset.book : hit && hit.parentElement.getAttribute('class'));
-        return hit && hit.closest('[data-book]') && hit.closest('[data-book]').dataset.book === item.book.id;
+      var visible = points.some(function (p) {
+        var t = hitAt(p[0], p[1]);
+        hits.push(t && t.dataset ? t.dataset.book || t.dataset.wing || 'furniture' : 'blocked');
+        return t && t.dataset && t.dataset.book === item.book.id;
       });
       check(visible, 'Upper half of book hidden at angle ' + S.rot + ': ' + item.book.id + ' behind ' + Array.from(new Set(hits)).join(', '));
     });
   }
-  $('pathSel').value = 'tour'; $('pathSel').dispatchEvent(new Event('change'));
-  check($('svg').querySelectorAll('.stop').length === 3 || $('svg').querySelectorAll('.stop').length === 4, 'Tour stops missing');
+  $('pathSel').value = 'tour'; $('pathSel').dispatchEvent(new Event('change')); settle();
+  check(GL.stops.children.length === activePath().books.length && GL.trail.count > 0, 'Tour stops or trail missing');
   check($('stops').querySelectorAll('button').length === activePath().books.length, 'Trail buttons missing');
 `;
 
@@ -164,8 +178,9 @@ test('browser: reader, citations, links, search, tour, camera, themes and saved 
   library.books[0].summary += '\n\n</script><script>window.injected=true</script><img src=x> javascript:alert(1)';
   const f = await fixture(t, library, `
     var first = BOOKS[0];
-    $('svg').querySelector('[data-book="' + first.id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    HOT[first.id].dispatchEvent(new MouseEvent('click', { bubbles: true }));
     check(!$('desk').hidden && $('bookTitle').textContent === first.title, 'Click did not open the real book');
+    settle(); check(BOOK3[first.id].slide > .5 && BOOK3[first.id].mesh.position.z > BOOK3[first.id].home.z, 'Open book was not pulled off the shelf');
     check($('desk').textContent.includes('<img src=x>') && !document.querySelector('img') && !window.injected, 'HTML was not inert text');
     check($('desk').textContent.includes('javascript:alert(1)') && !document.querySelector('a'), 'Unsafe link became active');
     check($('desk').querySelectorAll('.prose p').length >= 3, 'Paragraphs not split');
@@ -180,23 +195,24 @@ test('browser: reader, citations, links, search, tour, camera, themes and saved 
     var stored = JSON.parse(localStorage.getItem(storageKey)); check(stored.read[first.id] === 'read' && stored.depth === 3, 'Reading state not saved');
     $('desk').querySelector('.booklink').click(); check(S.open === 'ARC-001', 'Book link did not navigate');
     $('q').value = 'roles.ts'; $('q').dispatchEvent(new Event('input'));
-    check($('svg').querySelectorAll('.book:not(.dim)').length > 0 && $('svg').querySelectorAll('.dim').length > 0, 'Source search did not fade books');
+    check(BOOKS.some(function (b) { return !BOOK3[b.id].dim; }) && BOOKS.some(function (b) { return BOOK3[b.id].dim; }), 'Source search did not fade books');
+    check(BOOK3[BOOKS.find(function (b) { return BOOK3[b.id].dim; }).id].mats[0].opacity < .2, 'Faded book is still opaque');
     $('q').value = 'no-such-topic-xyz'; $('q').dispatchEvent(new Event('input'));
-    check($('qn').textContent === '0 found' && $('svg').querySelectorAll('.dim').length === BOOKS.length, 'Empty search state incorrect');
+    check($('qn').textContent === '0 found' && BOOKS.every(function (b) { return BOOK3[b.id].dim; }), 'Empty search state incorrect');
     $('q').value = ''; $('q').dispatchEvent(new Event('input'));
-    closeBook(); $('svg').querySelector('[data-desk]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    closeBook(); HOT.desk.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     check(S.path === 'tour' && S.depth === 2 && !$('stops').hidden, 'Bell did not start tour at Summary');
     $('stops').querySelectorAll('button')[0].click();
     $('desk').querySelectorAll('.deskfoot button')[1].click(); check(S.open === activePath().books[1], 'Next stop did not follow path');
-    var beforeZoom = view.w; $('zIn').click(); check(view.w < beforeZoom, 'Zoom in failed');
-    $('zFit').click(); check(view.w === bounds.w, 'Fit failed');
-    var beforeDrag = view.x;
-    $('svg').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 1, clientX: 300, clientY: 300, bubbles: true }));
+    var beforeZoom = cam.zoomTo; $('zIn').click(); check(cam.zoomTo > beforeZoom, 'Zoom in failed');
+    $('zFit').click(); check(cam.zoomTo === cam.fitZoom, 'Fit failed');
+    var beforeDrag = cam.tTo.clone();
+    $('gl').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 1, clientX: 300, clientY: 300, bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 360, clientY: 330 }));
     window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
-    check(view.x !== beforeDrag, 'Drag did not pan');
+    check(!cam.tTo.equals(beforeDrag), 'Drag did not pan');
     var openBeforeClick = S.open;
-    $('svg').querySelector('[data-book="SEC-001"]').dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+    HOT['SEC-001'].dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
     check(S.open === openBeforeClick, 'Drag counted as a click');
     $('themeBtn').click(); check(document.documentElement.dataset.theme === 'light', 'Day theme failed');
     $('themeBtn').click(); check(document.documentElement.dataset.theme === 'dark', 'Lamp theme failed');
@@ -225,8 +241,9 @@ test('browser: restores reading markers, depth, theme and the last unfinished bo
   const f = await fixture(t, library, `
     check(S.depth === 3 && S.theme === 'dark' && document.documentElement.dataset.theme === 'dark', 'Preferences were not restored');
     check(S.read['LOB-001'] === 'read' && S.read['LOB-002'] === 'started' && !S.read['LOB-003'], 'Progress was not restored or validated');
-    check($('svg').querySelector('[data-book="LOB-001"]').getAttribute('aria-label').includes('read.'), 'Restored read marker has no spoken label');
-    $('svg').querySelector('[data-desk]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    check(HOT['LOB-001'].getAttribute('aria-label').includes('read.'), 'Restored read marker has no spoken label');
+    check(BOOK3['LOB-001'].marker && BOOK3['LOB-002'].marker && !BOOK3['LOB-003'].marker, 'Read markers not drawn on the shelf');
+    HOT.desk.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     check(S.open === 'LOB-002' && S.depth === 2, 'Bell did not resume the unfinished book at Summary');
   `, `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(stored))});`);
   runBrowser(f);
@@ -269,29 +286,29 @@ test('browser: keyboard order, v1 shortcuts, input guards and reader scrolling',
       var event = new KeyboardEvent('keydown', Object.assign({ key: value, bubbles: true, cancelable: true }, extra));
       (element || document.activeElement).dispatchEvent(event); return event;
     }
-    $('themeBtn').focus(); key('Tab');
-    check(document.activeElement.dataset.desk, 'Tab did not enter the front desk');
-    BOOKS.forEach(function (book) {
-      key('Tab'); check(document.activeElement.dataset.book === book.id, 'Tab order changed at ' + book.id);
+    settle();
+    var order = Array.from(document.querySelectorAll('button:not(:disabled),input,select,textarea,a[href],[tabindex="0"]')).filter(function (el) {
+      return el.tabIndex >= 0 && el.getClientRects().length && !el.closest('[hidden]');
     });
-    key('Tab'); check(document.activeElement === $('rotL'), 'Tab trapped at last book');
-    for (var i = BOOKS.length - 1; i >= 0; i--) {
-      key('Tab', null, { shiftKey: true }); check(document.activeElement.dataset.book === BOOKS[i].id, 'Reverse Tab order changed');
-    }
+    var start = order.indexOf($('themeBtn'));
+    check(order[start + 1] === HOT.desk, 'Tab does not reach the front desk after the header');
+    BOOKS.forEach(function (book, n) { check(order[start + 2 + n] === HOT[book.id], 'Tab order changed at ' + book.id); });
+    check(order[start + 2 + BOOKS.length] === $('rotL'), 'The books are not followed by the view controls');
+    HOT[BOOKS[0].id].focus();
+    check(!$('tip').hidden && focusId === BOOKS[0].id, 'Keyboard focus does not lift and describe the book');
     key('Enter'); check(S.open === BOOKS[0].id && document.activeElement === $('bookTitle'), 'Enter did not open focused book');
     key('3'); check(S.depth === 3 && $('desk').contains(document.activeElement), 'Depth shortcut lost focus');
-    var x = view.x, arrow = key('ArrowDown', $('bookTitle'));
-    check(!arrow.defaultPrevented && view.x === x, 'Camera keys prevent reading scroll');
+    var t = cam.tTo.clone(), arrow = key('ArrowDown', $('bookTitle'));
+    check(!arrow.defaultPrevented && cam.tTo.equals(t), 'Camera keys prevent reading scroll');
     key('j'); check(S.open === BOOKS[1].id, 'Next book shortcut failed');
     key('k'); check(S.open === BOOKS[0].id, 'Previous book shortcut failed');
-    key('Escape'); check(!S.open && document.activeElement.dataset.book === BOOKS[0].id, 'Escape lost book focus');
+    key('Escape'); check(!S.open && document.activeElement === HOT[BOOKS[0].id], 'Escape lost book focus');
     key(' '); check(S.open === BOOKS[0].id, 'Space did not open focused book'); closeBook();
-    key('e'); check(S.rot === 1 && document.activeElement.dataset.book === BOOKS[0].id, 'Rotation lost keyboard focus');
-    key('Tab', null, { shiftKey: true }); check(document.activeElement.dataset.desk, 'Front desk missing from reverse order');
-    key('q'); check(document.activeElement.dataset.desk && S.rot === 0, 'Redraw lost bell focus');
-    x = view.x; check(key('ArrowRight').defaultPrevented && view.x > x, 'Arrow key did not pan');
-    var width = view.w; key('+'); check(view.w < width, 'Zoom in shortcut failed');
-    key('−'); key('0'); check(view.w === bounds.w, 'Zoom out or fit shortcut failed');
+    key('e'); check(S.rot === 1 && document.activeElement === HOT[BOOKS[0].id], 'Rotation lost keyboard focus');
+    HOT.desk.focus(); key('q'); check(document.activeElement === HOT.desk && S.rot === 0, 'Turning lost bell focus');
+    t = cam.tTo.clone(); check(key('ArrowRight').defaultPrevented && !cam.tTo.equals(t), 'Arrow key did not pan');
+    var z = cam.zoomTo; key('+'); check(cam.zoomTo > z, 'Zoom in shortcut failed');
+    key('−'); key('0'); check(cam.zoomTo === cam.fitZoom, 'Zoom out or fit shortcut failed');
     key('L'); check(S.list && document.activeElement === $('viewBtn'), 'List shortcut left focus in hidden scene');
     key('t'); check(S.theme === 'light', 'Theme shortcut failed');
     key('/'); check(document.activeElement === $('q'), 'Search shortcut failed');
@@ -323,6 +340,54 @@ test('browser: list and book URLs restore state, and browser Back restores the p
     history.back();
     setTimeout(function () { if (!wentBack) violations.push('Browser Back did not fire'); }, 50);
   `, `history.replaceState(null, '', '#/list?book=ARC-001&path=tour');`);
+  runBrowser(f);
+});
+
+test('browser: quizzes give feedback, keep the best score, and show it on the shelf and in the list', { skip: !browser }, async t => {
+  const f = await fixture(t, sample, `
+    function key(value) { var e = new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); }
+    var b = byId['WRK-001'], n = b.quiz.length;
+    openBook(b.id);
+    check($('desk').querySelector('.quiz-call button'), 'Summary does not offer the quiz');
+    $('desk').querySelector('.quiz-call button').click();
+    check(S.mode === 'quiz' && $('desk').querySelectorAll('.choice').length === b.quiz[0].choices.length && document.activeElement === $('quizQ'), 'Quiz did not open on its first question');
+    check(!$('desk').textContent.includes(b.blurb), 'Quiz shows the book text');
+    $('desk').querySelectorAll('.choice')[b.quiz[0].answer].click();
+    check($('desk').querySelector('.verdict.ok') && $('desk').querySelector('.choice.right') && document.activeElement === $('quizNext'), 'Right answer not confirmed');
+    check($('desk').querySelector('.verdict .chip'), 'Citation in the explanation is not a source chip');
+    $('quizNext').click();
+    var wrong = (b.quiz[1].answer + 1) % b.quiz[1].choices.length;
+    key('abcd'[wrong]);
+    check($('desk').querySelector('.verdict.no') && $('desk').querySelector('.choice.wrong') && $('desk').querySelector('.choice.right'), 'Wrong answer by key not marked with the right one');
+    key('abcd'[b.quiz[1].answer]); check($('desk').querySelectorAll('.choice.wrong').length === 1, 'A second answer was accepted');
+    $('quizNext').click();
+    for (var i = 2; i < n; i++) { $('desk').querySelectorAll('.choice')[b.quiz[i].answer].click(); $('quizNext').click(); }
+    check($('quizScore').textContent.includes((n - 1) + ' / ' + n) && $('desk').querySelectorAll('.review .no').length === 1, 'Score or review wrong');
+    check(S.quiz[b.id].best === n - 1 && S.read[b.id] === 'read', 'Quiz result not recorded');
+    check(JSON.parse(localStorage.getItem(storageKey)).quiz[b.id].best === n - 1, 'Quiz score not saved');
+    check($('listView').querySelector('[data-list-book="WRK-001"] .quiz-state').textContent === 'Quiz ' + (n - 1) + '/' + n, 'List does not show the quiz score');
+    check(HOT[b.id].getAttribute('aria-label').includes('Quiz best ' + (n - 1) + ' of ' + n), 'Book label does not mention the quiz');
+    $('desk').querySelector('.qactions button').click();
+    b.quiz.forEach(function (q) { $('desk').querySelectorAll('.choice')[q.answer].click(); $('quizNext').click(); });
+    check($('desk').querySelector('.medal') && aced(b.id) && S.quiz[b.id].best === n, 'Full marks not recorded');
+    check(BOOK3[b.id].marker.children.length === 2, 'Full marks have no gold ribbon on the shelf');
+    key('1'); check(S.mode === 'read' && S.depth === 1, 'Depth key did not leave the quiz');
+    key('4'); check(S.mode === 'quiz' && $('quizQ'), '4 did not open the quiz');
+    openBook('ARC-002'); check(S.mode === 'read' && !$('desk').querySelector('.quiz'), 'Quiz mode leaked into another book');
+    S.depth = 2; openBook('ARC-002'); check($('desk').querySelector('.quiz-call') && $('desk').querySelector('.dial .qbtn'), 'Book with one question has no quiz');
+  `);
+  runBrowser(f);
+});
+
+test('browser: without WebGL the library opens as a working list', { skip: !browser }, async t => {
+  const f = await fixture(t, sample, `
+    check(!GL && S.list && !$('listView').hidden && $('scene').hidden, 'The list is not the fallback');
+    check($('viewBtn').disabled && $('noGl'), 'The fallback is not explained');
+    setView(false, true); check(S.list && $('scene').hidden, 'Switched to a building that cannot draw');
+    $('listView').querySelector('[data-list-book]').click(); check(!$('desk').hidden, 'Book did not open');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+    $('themeBtn').click(); closeBook();
+  `, `HTMLCanvasElement.prototype.getContext = (function (get) { return function (type) { return /webgl/i.test(type) ? null : get.apply(this, arguments); }; })(HTMLCanvasElement.prototype.getContext);`);
   runBrowser(f);
 });
 
